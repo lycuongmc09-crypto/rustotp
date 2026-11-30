@@ -9,25 +9,24 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: NDK
+      - name: Check available NDKs and __hash_memory
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.3.13750724" > /dev/null
-          echo "NDK=$ANDROID_HOME/ndk/27.3.13750724" >> "$GITHUB_ENV"
-      - name: Inspect libc++ archives for __hash_memory
-        run: |
-          NDK="$ANDROID_HOME/ndk/27.3.13750724"
-          BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          LIB="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android"
-          echo "== files =="
-          ls -l "$LIB" | grep -E 'c\+\+|unwind' || true
-          echo "== version file =="
-          cat "$NDK/source.properties" || true
-          for f in "$LIB"/libc++_static.a "$LIB"/libc++abi.a "$LIB"/libunwind.a; do
-            [ -f "$f" ] || { echo "MISSING $f"; continue; }
-            echo "== $f =="
-            "$BIN/llvm-nm" --defined-only "$f" 2>/dev/null | grep -E 'hash_memory|__murmur2' | head -5 || echo "  no hash_memory"
+          echo "== installed ndks =="
+          ls "$ANDROID_HOME/ndk" || true
+          for v in 28.2.13676358 29.0.14206865; do
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$v" > /dev/null 2>&1 || echo "cannot install $v"
           done
-          echo "== libc++_shared.so =="
-          "$BIN/llvm-nm" -D --defined-only "$LIB/libc++_shared.so" 2>/dev/null | grep hash_memory || echo "  no hash_memory"
-          echo "== clang resource dir libs =="
-          ls "$NDK/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/"*/lib/linux/aarch64/ | head -20
+          echo "== after install =="
+          ls "$ANDROID_HOME/ndk" || true
+          for v in "$ANDROID_HOME"/ndk/*; do
+            [ -d "$v" ] || continue
+            echo "---- $(basename "$v") ----"
+            cat "$v/source.properties" | grep Revision
+            BIN="$v/toolchains/llvm/prebuilt/linux-x86_64/bin"
+            LIB="$v/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android"
+            for f in "$LIB/libc++_static.a" "$LIB/libc++_shared.so"; do
+              [ -f "$f" ] || continue
+              echo "  $f"
+              "$BIN/llvm-nm" --defined-only "$f" 2>/dev/null | grep -E '__hash_memory' | head -3 || echo "    no __hash_memory"
+            done
+          done
