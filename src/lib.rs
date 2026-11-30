@@ -397,10 +397,16 @@ pub fn run(data_dir: Option<PathBuf>) {
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(app: slint::android::AndroidApp) {
+    // Install the hook before init(): if the GLES/EGL surface cannot be
+    // created, that panic must reach logcat too.
+    install_panic_hook();
     let data_dir = app.internal_data_path();
     log_line(LOG_INFO, "android_main: initializing Slint");
     if let Err(err) = slint::android::init(app) {
-        log_line(LOG_ERROR, &format!("cannot initialize the Android backend: {err}"));
+        log_line(
+            LOG_ERROR,
+            &format!("cannot initialize the Android backend: {err}"),
+        );
         return;
     }
     log_line(LOG_INFO, "Slint backend ready");

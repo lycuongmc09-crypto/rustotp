@@ -23,26 +23,24 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Locate Android NDK
+      - name: Install pinned Android NDK
         run: |
           set -eu
-          if [ -z "${ANDROID_NDK_HOME:-}" ] || [ ! -d "${ANDROID_NDK_HOME:-/nonexistent}" ]; then
-            ANDROID_NDK_HOME=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/ndk/* 2>/dev/null | sort -V | tail -n1 || true)
+          ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          NDK_VERSION=27.3.13750724
+          if [ ! -d "$ANDROID_HOME/ndk/$NDK_VERSION" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION"
           fi
-          if [ -z "${ANDROID_NDK_HOME:-}" ] || [ ! -d "${ANDROID_NDK_HOME:-/nonexistent}" ]; then
-            yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973"
-            ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/27.0.12077973"
-          fi
-          echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_ROOT=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
-          echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
-          echo "Using NDK: $ANDROID_NDK_HOME"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "Using NDK: $ANDROID_HOME/ndk/$NDK_VERSION"
 
       - name: Test TOTP core (RFC 4226 / RFC 6238 vectors)
         run: cargo test -p rustotp-core --verbose
 
       - name: Install cargo-apk
-        run: cargo install cargo-apk --locked
+        run: cargo install cargo-apk --locked --version 0.10.0
 
       - name: Create signing key
         run: |
@@ -74,21 +72,31 @@ jobs:
       - name: Verify 16 KB page alignment (Android 15+ requirement)
         run: |
           set -eu
-          SO=target/aarch64-linux-android/release/librustotp.so
           READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-          "$READELF" -l "$SO" | grep LOAD
-          BAD=$("$READELF" -l "$SO" | awk '/LOAD/ {print $NF}' | grep -cx '0x1000' || true)
-          if [ "$BAD" != "0" ]; then
-            echo "::error::native library is only 4 KB aligned; it will crash on 16 KB page devices"
-            exit 1
-          fi
+          check_align() {
+            echo "== $2 =="
+            "$READELF" -l "$1" | grep LOAD
+            for a in $("$READELF" -l "$1" | awk '/LOAD/ {print $NF}'); do
+              if [ $((a)) -lt 16384 ]; then
+                echo "::error::$2 has a LOAD segment aligned $a (< 16 KB); it will fail to load on 16 KB page devices"
+                exit 1
+              fi
+            done
+          }
+          check_align target/aarch64-linux-android/release/librustotp.so "librustotp.so (built)"
+          rm -rf verify && mkdir -p verify && cd verify
+          unzip -q ../dist/rustotp-arm64.apk lib/arm64-v8a/librustotp.so
+          check_align lib/arm64-v8a/librustotp.so "librustotp.so (inside the APK)"
+          cd ..
           echo "all LOAD segments are >= 16 KB aligned"
 
-          # The manifest is what decides whether Android extracts the .so on
-          # install; verify the package name, ABI and extractNativeLibs flag.
+          # The manifest decides how the .so is packaged/loaded; verify nothing
+          # silently regressed (unknown cargo-apk keys are ignored).
           AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n1)
-          "$AAPT2" dump badging dist/rustotp-arm64.apk | grep -E "^(package|native-code|application-label)" 
-          "$AAPT2" dump xmltree --file AndroidManifest.xml dist/rustotp-arm64.apk | grep -i "extractNativeLibs" || true
+          "$AAPT2" dump badging dist/rustotp-arm64.apk | grep -E "^(package|native-code|application-label)"
+          "$AAPT2" dump xmltree --file AndroidManifest.xml dist/rustotp-arm64.apk | grep -i "extractNativeLibs" || echo "note: extractNativeLibs absent (defaults to true)"
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)
+          "$APKSIGNER" verify --print-certs dist/rustotp-arm64.apk | head -n 4
 
       - name: Upload arm64 APK
         uses: actions/upload-artifact@v4

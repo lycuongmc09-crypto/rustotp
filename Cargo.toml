@@ -17,7 +17,7 @@ crate-type = ["cdylib"]
 slint = { version = "1.19", default-features = false, features = [
     "std",
     "backend-android-activity-06",
-    "renderer-skia",
+    "renderer-skia-opengl",
     "compat-1-18",
 ] }
 rustotp-core = { path = "core" }
@@ -51,4 +51,4 @@ theme = "@android:style/Theme.DeviceDefault.NoActionBar"
 [package.metadata.android.application.activity]
 label = "RustOTP"
 orientation = "portrait"
-config_changes = "orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|density|uiMode"
+config_changes = "orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|density|uiMode|fontScale|layoutDirection|locale"
