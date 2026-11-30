@@ -4,6 +4,7 @@
 //! no permissions, secrets stay in the app-private data directory.
 
 use std::cell::RefCell;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -75,6 +76,9 @@ struct AppState {
     path: Option<PathBuf>,
     model: Rc<VecModel<AccountEntry>>,
     last_second: u64,
+    /// TOTP counter (unix / period) last rendered for each account, so a row
+    /// is only rebuilt when its code actually changes.
+    last_counters: Vec<u64>,
 }
 
 fn unix_secs() -> u64 {
@@ -97,15 +101,17 @@ fn current_code(account: &StoredAccount, now: u64) -> String {
 }
 
 fn build_entry(index: usize, account: &StoredAccount, now: u64) -> AccountEntry {
-    let (remaining, period) = remaining_seconds(account.period, now);
     AccountEntry {
         index: index as i32,
         issuer: account.issuer.as_str().into(),
         label: account.label.as_str().into(),
         code: group_code(&current_code(account, now)).as_str().into(),
-        seconds_left: remaining as i32,
-        fraction: (remaining as f32) / (period as f32),
+        period: account.period.clamp(1, 300) as i32,
     }
+}
+
+fn counter_of(account: &StoredAccount, now: u64) -> u64 {
+    now / account.period.clamp(1, 300) as u64
 }
 
 fn summary(accounts: &[StoredAccount]) -> String {
@@ -117,7 +123,10 @@ fn summary(accounts: &[StoredAccount]) -> String {
 }
 
 /// Recomputes the visible codes. Returns immediately unless the current second
-/// changed, so the 250 ms timer never triggers pointless redraws.
+/// changed, so the timer never triggers pointless redraws. Row data is only
+/// written when a code actually changes; the countdown is a single window
+/// property that the UI derives from, so a 40-account list does not relayout
+/// 40 rows every second.
 fn refresh(ui: &AppWindow, state: &mut AppState) {
     let now = unix_secs();
     if now == state.last_second && state.model.row_count() == state.accounts.len() {
@@ -125,24 +134,31 @@ fn refresh(ui: &AppWindow, state: &mut AppState) {
     }
 
     let count_changed = state.model.row_count() != state.accounts.len();
-    let rows: Vec<AccountEntry> = state
-        .accounts
-        .iter()
-        .enumerate()
-        .map(|(index, account)| build_entry(index, account, now))
-        .collect();
-
     if count_changed {
+        let rows: Vec<AccountEntry> = state
+            .accounts
+            .iter()
+            .enumerate()
+            .map(|(index, account)| build_entry(index, account, now))
+            .collect();
+        state.last_counters = state.accounts.iter().map(|a| counter_of(a, now)).collect();
         state.model = Rc::new(VecModel::from(rows));
         let model: slint::ModelRc<AccountEntry> = state.model.clone().into();
         ui.set_entries(model);
         ui.set_summary_text(summary(&state.accounts).as_str().into());
     } else {
-        for (index, row) in rows.into_iter().enumerate() {
-            state.model.set_row_data(index, row);
+        for (index, account) in state.accounts.iter().enumerate() {
+            let counter = counter_of(account, now);
+            if state.last_counters.get(index).copied() != Some(counter) {
+                if let Some(slot) = state.last_counters.get_mut(index) {
+                    *slot = counter;
+                }
+                state.model.set_row_data(index, build_entry(index, account, now));
+            }
         }
     }
     state.last_second = now;
+    ui.set_now_sec(now as i32);
 
     if let Some(account) = state.accounts.get(state.selected) {
         let (remaining, period) = remaining_seconds(account.period, now);
@@ -161,7 +177,14 @@ fn load_accounts(path: Option<&Path>) -> Vec<StoredAccount> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Vec::new();
     };
-    serde_json::from_str(&text).unwrap_or_default()
+    match serde_json::from_str(&text) {
+        Ok(accounts) => accounts,
+        Err(err) => {
+            log_line(LOG_ERROR, &format!("cannot parse accounts.json: {err}"));
+            let _ = std::fs::rename(path, path.with_extension("json.corrupt"));
+            Vec::new()
+        }
+    }
 }
 
 fn save_accounts(state: &AppState) {
@@ -171,10 +194,23 @@ fn save_accounts(state: &AppState) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    if let Ok(text) = serde_json::to_string_pretty(&state.accounts) {
-        if let Err(err) = std::fs::write(path, text) {
-            log_line(LOG_ERROR, &format!("cannot write accounts: {err}"));
-        }
+    let Ok(text) = serde_json::to_string_pretty(&state.accounts) else {
+        log_line(LOG_ERROR, "cannot serialize accounts");
+        return;
+    };
+    // Write to a temp file, fsync, then rename: a crash or a dead battery in
+    // the middle of a save can never truncate the real accounts file.
+    let tmp = path.with_extension("json.tmp");
+    let written = std::fs::File::create(&tmp).and_then(|mut file| {
+        file.write_all(text.as_bytes())?;
+        file.sync_all()
+    });
+    if let Err(err) = written {
+        log_line(LOG_ERROR, &format!("cannot write accounts: {err}"));
+        return;
+    }
+    if let Err(err) = std::fs::rename(&tmp, path) {
+        log_line(LOG_ERROR, &format!("cannot replace accounts: {err}"));
     }
 }
 
@@ -193,7 +229,13 @@ pub fn run(data_dir: Option<PathBuf>) {
     let path = data_dir.map(|dir| dir.join("accounts.json"));
     let accounts = load_accounts(path.as_deref());
 
-    let ui = AppWindow::new().expect("cannot create the Slint window");
+    let ui = match AppWindow::new() {
+        Ok(ui) => ui,
+        Err(err) => {
+            log_line(LOG_ERROR, &format!("cannot create the Slint window: {err}"));
+            return;
+        }
+    };
     log_line(LOG_INFO, "window created");
 
     let state = Rc::new(RefCell::new(AppState {
@@ -202,12 +244,15 @@ pub fn run(data_dir: Option<PathBuf>) {
         path,
         model: Rc::new(VecModel::from(Vec::<AccountEntry>::new())),
         last_second: u64::MAX,
+        last_counters: Vec::new(),
     }));
 
     {
-        let st = state.borrow();
-        ui.set_summary_text(summary(&st.accounts).as_str().into());
+        let mut st = state.borrow_mut();
         log_line(LOG_INFO, &format!("loaded {} account(s)", st.accounts.len()));
+        // Paint the real list on the very first frame instead of showing the
+        // empty state for the first 250 ms.
+        refresh(&ui, &mut st);
     }
 
     {
@@ -219,9 +264,10 @@ pub fn run(data_dir: Option<PathBuf>) {
             };
             {
                 let mut st = state.borrow_mut();
-                if index >= 0 && (index as usize) < st.accounts.len() {
-                    st.selected = index as usize;
+                if index < 0 || (index as usize) >= st.accounts.len() {
+                    return;
                 }
+                st.selected = index as usize;
                 st.last_second = u64::MAX;
                 refresh(&ui, &mut st);
             }
@@ -330,7 +376,7 @@ pub fn run(data_dir: Option<PathBuf>) {
         let state = state.clone();
         timer.start(
             slint::TimerMode::Repeated,
-            Duration::from_millis(250),
+            Duration::from_millis(1000),
             move || {
                 let Some(ui) = weak.upgrade() else {
                     return;

@@ -54,10 +54,22 @@ jobs:
           echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=rustotp" >> "$GITHUB_ENV"
 
       - name: Build APK (arm64, for phones)
-        run: cargo apk build --release --target aarch64-linux-android --lib
+        run: |
+          set -eu
+          cargo apk build --release --target aarch64-linux-android --lib
+          mkdir -p dist
+          # cargo-apk always writes target/<profile>/apk/<name>.apk, so keep a
+          # copy before the x86_64 build overwrites it.
+          cp target/release/apk/rustotp.apk dist/rustotp-arm64.apk
+          ls -lh dist/rustotp-arm64.apk
 
       - name: Build APK (x86_64, for the emulator smoke test)
-        run: cargo apk build --release --target x86_64-linux-android --lib
+        run: |
+          set -eu
+          cargo apk build --release --target x86_64-linux-android --lib
+          mkdir -p dist
+          cp target/release/apk/rustotp.apk dist/rustotp-x86_64.apk
+          ls -lh dist/rustotp-x86_64.apk
 
       - name: Verify 16 KB page alignment (Android 15+ requirement)
         run: |
@@ -72,18 +84,24 @@ jobs:
           fi
           echo "all LOAD segments are >= 16 KB aligned"
 
+          # The manifest is what decides whether Android extracts the .so on
+          # install; verify the package name, ABI and extractNativeLibs flag.
+          AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n1)
+          "$AAPT2" dump badging dist/rustotp-arm64.apk | grep -E "^(package|native-code|application-label)" 
+          "$AAPT2" dump xmltree --file AndroidManifest.xml dist/rustotp-arm64.apk | grep -i "extractNativeLibs" || true
+
       - name: Upload arm64 APK
         uses: actions/upload-artifact@v4
         with:
           name: rustotp-arm64
-          path: target/aarch64-linux-android/release/apk/*.apk
+          path: dist/rustotp-arm64.apk
           if-no-files-found: error
 
       - name: Upload x86_64 APK
         uses: actions/upload-artifact@v4
         with:
           name: rustotp-x86_64
-          path: target/x86_64-linux-android/release/apk/*.apk
+          path: dist/rustotp-x86_64.apk
           if-no-files-found: error
 
   smoke:

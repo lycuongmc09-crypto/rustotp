@@ -6,15 +6,17 @@ export struct AccountEntry {
     issuer: string,
     label: string,
     code: string,
-    seconds-left: int,
-    fraction: float,
+    period: int,
 }
 
 component CardRow inherits Rectangle {
     in property <string> issuer-text: "";
     in property <string> label-text: "";
     in property <string> code-text: "";
-    in property <float> fraction: 0;
+    in property <int> period: 30;
+    in property <int> now-sec: 0;
+    property <int> left: period <= 0 ? 0 : period - (now-sec % period);
+    property <float> fraction: (left * 1.0) / period;
     callback tapped();
 
     height: 88px;
@@ -149,7 +151,7 @@ component TextField inherits Rectangle {
         height: 24px;
         y: (parent.height - 24px) / 2;
         text: root.hint;
-        color: #55677a;
+        color: #8f9fae;
         font-size: 15px;
     }
 
@@ -167,6 +169,7 @@ component TextField inherits Rectangle {
 
 component ListScreen inherits Rectangle {
     in property <[AccountEntry]> entries;
+    in property <int> now-sec: 0;
     in property <bool> empty: entries.length == 0;
     in property <string> summary-text: "";
     callback select(int);
@@ -221,7 +224,8 @@ component ListScreen inherits Rectangle {
                     issuer-text: entry.issuer;
                     label-text: entry.label;
                     code-text: entry.code;
-                    fraction: entry.fraction;
+                    period: entry.period;
+                    now-sec: root.now-sec;
                     tapped => {
                         root.select(entry.index);
                     }
@@ -236,7 +240,7 @@ component ListScreen inherits Rectangle {
 
                     Text {
                         text: "Chưa có tài khoản nào.\nNhấn + để thêm mã 2FA.";
-                        color: #62748a;
+                        color: #8b9bab;
                         font-size: 14px;
                         horizontal-alignment: center;
                         vertical-alignment: center;
@@ -458,7 +462,7 @@ component AddScreen inherits Rectangle {
 
                 Text {
                     text: "Mã được tính ngay trên máy, không cần mạng và không gửi secret đi đâu cả.";
-                    color: #4f6070;
+                    color: #8b9bab;
                     font-size: 12px;
                     wrap: word-wrap;
                 }
@@ -474,7 +478,7 @@ export component AppWindow inherits Window {
     in-out property <[AccountEntry]> entries;
     in-out property <string> summary-text: "";
     in-out property <int> view: 0;
-    in-out property <int> selected: 0;
+    in-out property <int> now-sec: 0;
 
     in-out property <string> detail-issuer: "";
     in-out property <string> detail-label: "";
@@ -500,6 +504,7 @@ export component AppWindow inherits Window {
         width: parent.width;
         height: parent.height;
         entries: root.entries;
+        now-sec: root.now-sec;
         summary-text: root.summary-text;
         select(index) => {
             root.select-entry(index);
