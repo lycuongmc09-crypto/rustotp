@@ -16,6 +16,39 @@ slint::include_modules!();
 
 const DEFAULT_DIGITS: u32 = 6;
 const DEFAULT_PERIOD: u32 = 30;
+const LOG_INFO: i32 = 4;
+const LOG_ERROR: i32 = 6;
+
+/// Writes to logcat so crashes and startup problems show up in adb logcat.
+#[cfg(target_os = "android")]
+fn log_line(level: i32, message: &str) {
+    use std::ffi::CString;
+
+    extern "C" {
+        fn __android_log_write(
+            prio: i32,
+            tag: *const std::os::raw::c_char,
+            text: *const std::os::raw::c_char,
+        ) -> i32;
+    }
+
+    if let (Ok(tag), Ok(text)) = (CString::new("RustOTP"), CString::new(message)) {
+        unsafe {
+            __android_log_write(level, tag.as_ptr(), text.as_ptr());
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn log_line(_level: i32, message: &str) {
+    eprintln!("{message}");
+}
+
+fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        log_line(LOG_ERROR, &format!("PANIC: {info}"));
+    }));
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 struct StoredAccount {
@@ -75,39 +108,49 @@ fn build_entry(index: usize, account: &StoredAccount, now: u64) -> AccountEntry 
     }
 }
 
-/// Recomputes the visible codes. Cheap; called on a 200 ms timer and after
-/// every mutation of the account list.
+fn summary(accounts: &[StoredAccount]) -> String {
+    match accounts.len() {
+        0 => "Chưa có tài khoản".to_string(),
+        1 => "1 tài khoản · mã tự làm mới mỗi 30s".to_string(),
+        n => format!("{n} tài khoản · mã tự làm mới mỗi 30s"),
+    }
+}
+
+/// Recomputes the visible codes. Returns immediately unless the current second
+/// changed, so the 250 ms timer never triggers pointless redraws.
 fn refresh(ui: &AppWindow, state: &mut AppState) {
     let now = unix_secs();
-    let count_changed = state.model.row_count() != state.accounts.len();
-    if count_changed || now != state.last_second {
-        let rows: Vec<AccountEntry> = state
-            .accounts
-            .iter()
-            .enumerate()
-            .map(|(index, account)| build_entry(index, account, now))
-            .collect();
-
-        if count_changed {
-            state.model = Rc::new(VecModel::from(rows));
-            let model: slint::ModelRc<AccountEntry> = state.model.clone().into();
-            ui.set_entries(model);
-        } else {
-            for (index, row) in rows.into_iter().enumerate() {
-                state.model.set_row_data(index, row);
-            }
-        }
-        state.last_second = now;
+    if now == state.last_second && state.model.row_count() == state.accounts.len() {
+        return;
     }
+
+    let count_changed = state.model.row_count() != state.accounts.len();
+    let rows: Vec<AccountEntry> = state
+        .accounts
+        .iter()
+        .enumerate()
+        .map(|(index, account)| build_entry(index, account, now))
+        .collect();
+
+    if count_changed {
+        state.model = Rc::new(VecModel::from(rows));
+        let model: slint::ModelRc<AccountEntry> = state.model.clone().into();
+        ui.set_entries(model);
+        ui.set_summary_text(summary(&state.accounts).as_str().into());
+    } else {
+        for (index, row) in rows.into_iter().enumerate() {
+            state.model.set_row_data(index, row);
+        }
+    }
+    state.last_second = now;
 
     if let Some(account) = state.accounts.get(state.selected) {
         let (remaining, period) = remaining_seconds(account.period, now);
         ui.set_detail_issuer(account.issuer.as_str().into());
         ui.set_detail_label(account.label.as_str().into());
         ui.set_detail_code(group_code(&current_code(account, now)).as_str().into());
-        ui.set_detail_seconds(format!("còn lại {}s", remaining).as_str().into());
+        ui.set_detail_seconds(format!("còn lại {remaining}s").as_str().into());
         ui.set_detail_fraction((remaining as f32) / (period as f32));
-        ui.set_selected(state.selected as i32);
     }
 }
 
@@ -129,7 +172,9 @@ fn save_accounts(state: &AppState) {
         let _ = std::fs::create_dir_all(dir);
     }
     if let Ok(text) = serde_json::to_string_pretty(&state.accounts) {
-        let _ = std::fs::write(path, text);
+        if let Err(err) = std::fs::write(path, text) {
+            log_line(LOG_ERROR, &format!("cannot write accounts: {err}"));
+        }
     }
 }
 
@@ -140,12 +185,17 @@ fn clear_form(ui: &AppWindow) {
     ui.set_form_status("".into());
 }
 
-/// Starts the whole app. `data_dir` is the app-private storage directory.
+/// Starts the whole app. data_dir is the app-private storage directory.
 pub fn run(data_dir: Option<PathBuf>) {
+    install_panic_hook();
+    log_line(LOG_INFO, "starting RustOTP");
+
     let path = data_dir.map(|dir| dir.join("accounts.json"));
     let accounts = load_accounts(path.as_deref());
 
     let ui = AppWindow::new().expect("cannot create the Slint window");
+    log_line(LOG_INFO, "window created");
+
     let state = Rc::new(RefCell::new(AppState {
         accounts,
         selected: 0,
@@ -153,6 +203,12 @@ pub fn run(data_dir: Option<PathBuf>) {
         model: Rc::new(VecModel::from(Vec::<AccountEntry>::new())),
         last_second: u64::MAX,
     }));
+
+    {
+        let st = state.borrow();
+        ui.set_summary_text(summary(&st.accounts).as_str().into());
+        log_line(LOG_INFO, &format!("loaded {} account(s)", st.accounts.len()));
+    }
 
     {
         let weak = ui.as_weak();
@@ -266,14 +322,15 @@ pub fn run(data_dir: Option<PathBuf>) {
         });
     }
 
-    // Keeps every visible code in sync with the wall clock.
+    // Keeps every visible code in sync with the wall clock. refresh() is a
+    // no-op unless the second actually changed.
     let timer = slint::Timer::default();
     {
         let weak = ui.as_weak();
         let state = state.clone();
         timer.start(
             slint::TimerMode::Repeated,
-            Duration::from_millis(200),
+            Duration::from_millis(250),
             move || {
                 let Some(ui) = weak.upgrade() else {
                     return;
@@ -284,16 +341,22 @@ pub fn run(data_dir: Option<PathBuf>) {
         );
     }
 
-    ui.run().expect("the UI event loop failed");
+    if let Err(err) = ui.run() {
+        log_line(LOG_ERROR, &format!("UI event loop failed: {err}"));
+    }
     drop(timer);
+    log_line(LOG_INFO, "app exited");
 }
 
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(app: slint::android::AndroidApp) {
     let data_dir = app.internal_data_path();
-    if slint::android::init(app).is_err() {
+    log_line(LOG_INFO, "android_main: initializing Slint");
+    if let Err(err) = slint::android::init(app) {
+        log_line(LOG_ERROR, &format!("cannot initialize the Android backend: {err}"));
         return;
     }
+    log_line(LOG_INFO, "Slint backend ready");
     run(data_dir);
 }

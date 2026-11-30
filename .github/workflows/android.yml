@@ -3,6 +3,7 @@ name: android
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -13,7 +14,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,x86_64-linux-android
 
       - uses: swatinem/rust-cache@v2
 
@@ -36,7 +37,6 @@ jobs:
           echo "ANDROID_NDK_ROOT=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
           echo "Using NDK: $ANDROID_NDK_HOME"
-          ls "$ANDROID_HOME/build-tools" || true
 
       - name: Test TOTP core (RFC 4226 / RFC 6238 vectors)
         run: cargo test -p rustotp-core --verbose
@@ -53,14 +53,82 @@ jobs:
           echo "CARGO_APK_RELEASE_KEYSTORE=$RUNNER_TEMP/rustotp.keystore" >> "$GITHUB_ENV"
           echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=rustotp" >> "$GITHUB_ENV"
 
-      - name: Build APK (release)
+      - name: Build APK (arm64, for phones)
         run: cargo apk build --release --target aarch64-linux-android --lib
 
-      - name: Upload APK
+      - name: Build APK (x86_64, for the emulator smoke test)
+        run: cargo apk build --release --target x86_64-linux-android --lib
+
+      - name: Verify 16 KB page alignment (Android 15+ requirement)
+        run: |
+          set -eu
+          SO=target/aarch64-linux-android/release/librustotp.so
+          READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          "$READELF" -l "$SO" | grep LOAD
+          BAD=$("$READELF" -l "$SO" | awk '/LOAD/ {print $NF}' | grep -cx '0x1000' || true)
+          if [ "$BAD" != "0" ]; then
+            echo "::error::native library is only 4 KB aligned; it will crash on 16 KB page devices"
+            exit 1
+          fi
+          echo "all LOAD segments are >= 16 KB aligned"
+
+      - name: Upload arm64 APK
         uses: actions/upload-artifact@v4
         with:
-          name: rustotp-release-apk
-          path: |
-            target/**/apk/*.apk
-            target/**/apk/**/*.apk
+          name: rustotp-arm64
+          path: target/aarch64-linux-android/release/apk/*.apk
           if-no-files-found: error
+
+      - name: Upload x86_64 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: rustotp-x86_64
+          path: target/x86_64-linux-android/release/apk/*.apk
+          if-no-files-found: error
+
+  smoke:
+    needs: apk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rustotp-x86_64
+          path: app
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Boot emulator, install and launch the app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            set -eu
+            APK=$(ls app/*.apk | head -n1)
+            adb install -r "$APK"
+            adb logcat -c
+            adb shell am start -W -n com.rustotp.app/android.app.NativeActivity
+            sleep 12
+            adb logcat -d > logcat.txt
+            PID=$(adb shell pidof com.rustotp.app || true)
+            grep -E "RustOTP|AndroidRuntime|FATAL" logcat.txt || true
+            if [ -z "$PID" ]; then
+              echo "::error::the app is not running after launch (crash)"
+              exit 1
+            fi
+            echo "app is alive, pid $PID"
+
+      - name: Upload logcat
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logcat
+          path: logcat.txt
+          if-no-files-found: ignore

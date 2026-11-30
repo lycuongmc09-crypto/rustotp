@@ -17,11 +17,11 @@ component CardRow inherits Rectangle {
     in property <float> fraction: 0;
     callback tapped();
 
-    height: 84px;
+    height: 88px;
     border-radius: 16px;
-    background: #111a22;
+    background: ta.pressed ? #17222d : #111a22;
     border-width: 1px;
-    border-color: #1b2733;
+    border-color: ta.pressed ? #2c3d4d : #1b2733;
 
     HorizontalLayout {
         padding-left: 16px;
@@ -75,7 +75,7 @@ component CardRow inherits Rectangle {
         }
     }
 
-    TouchArea {
+    ta := TouchArea {
         clicked => {
             root.tapped();
         }
@@ -89,7 +89,7 @@ component RoundButton inherits Rectangle {
     width: 44px;
     height: 44px;
     border-radius: 22px;
-    background: #16212c;
+    background: ta.pressed ? #1e2c39 : #16212c;
     border-width: 1px;
     border-color: #24323f;
 
@@ -102,7 +102,7 @@ component RoundButton inherits Rectangle {
         vertical-alignment: center;
     }
 
-    TouchArea {
+    ta := TouchArea {
         clicked => {
             root.clicked();
         }
@@ -115,7 +115,7 @@ component PrimaryButton inherits Rectangle {
 
     height: 54px;
     border-radius: 14px;
-    background: #3ddc97;
+    background: ta.pressed ? #33c587 : #3ddc97;
 
     Text {
         text: root.label-text;
@@ -126,7 +126,7 @@ component PrimaryButton inherits Rectangle {
         vertical-alignment: center;
     }
 
-    TouchArea {
+    ta := TouchArea {
         clicked => {
             root.clicked();
         }
@@ -141,7 +141,7 @@ component TextField inherits Rectangle {
     border-radius: 12px;
     background: #0e161e;
     border-width: 1px;
-    border-color: #1b2733;
+    border-color: input.has-focus ? #2f7d5e : #1b2733;
 
     if root.value == "" : Text {
         x: 14px;
@@ -153,7 +153,7 @@ component TextField inherits Rectangle {
         font-size: 15px;
     }
 
-    TextInput {
+    input := TextInput {
         x: 14px;
         width: parent.width - 28px;
         height: 24px;
@@ -168,6 +168,7 @@ component TextField inherits Rectangle {
 component ListScreen inherits Rectangle {
     in property <[AccountEntry]> entries;
     in property <bool> empty: entries.length == 0;
+    in property <string> summary-text: "";
     callback select(int);
     callback add();
 
@@ -176,7 +177,7 @@ component ListScreen inherits Rectangle {
     VerticalLayout {
         padding-top: 18px;
         padding-bottom: 18px;
-        spacing: 14px;
+        spacing: 12px;
         alignment: start;
 
         HorizontalLayout {
@@ -195,7 +196,7 @@ component ListScreen inherits Rectangle {
                     font-weight: 800;
                 }
                 Text {
-                    text: "2FA offline · Rust + Slint";
+                    text: root.summary-text;
                     color: #6f8090;
                     font-size: 12px;
                 }
@@ -213,6 +214,7 @@ component ListScreen inherits Rectangle {
             VerticalLayout {
                 padding-left: 18px;
                 padding-right: 18px;
+                padding-bottom: 8px;
                 spacing: 10px;
 
                 for entry in root.entries : CardRow {
@@ -252,6 +254,7 @@ component DetailScreen inherits Rectangle {
     in property <string> code-text: "";
     in property <string> seconds-text: "";
     in property <float> fraction: 0;
+    in-out property <bool> confirming: false;
     callback back();
     callback remove();
 
@@ -300,18 +303,20 @@ component DetailScreen inherits Rectangle {
                     font-size: 20px;
                     font-weight: 700;
                     horizontal-alignment: center;
+                    overflow: elide;
                 }
                 Text {
                     text: root.label-text;
                     color: #6f8090;
                     font-size: 13px;
                     horizontal-alignment: center;
+                    overflow: elide;
                 }
                 Text {
                     text: root.code-text;
                     color: #3ddc97;
                     font-family: "monospace";
-                    font-size: 44px;
+                    font-size: 46px;
                     font-weight: 700;
                     horizontal-alignment: center;
                 }
@@ -339,12 +344,12 @@ component DetailScreen inherits Rectangle {
         Rectangle {
             height: 54px;
             border-radius: 14px;
-            background: #1a1113;
+            background: root.confirming ? #2a1417 : #1a1113;
             border-width: 1px;
-            border-color: #3a2126;
+            border-color: root.confirming ? #7f2d36 : #3a2126;
 
             Text {
-                text: "Xoá tài khoản";
+                text: root.confirming ? "Bấm lần nữa để xoá hẳn" : "Xoá tài khoản";
                 color: #f87171;
                 font-size: 15px;
                 font-weight: 600;
@@ -354,7 +359,11 @@ component DetailScreen inherits Rectangle {
 
             TouchArea {
                 clicked => {
-                    root.remove();
+                    if (root.confirming) {
+                        root.remove();
+                    } else {
+                        root.confirming = true;
+                    }
                 }
             }
         }
@@ -396,57 +405,64 @@ component AddScreen inherits Rectangle {
             }
         }
 
-        Text {
-            text: "Dịch vụ (VD: GitHub)";
-            color: #7b8b9a;
-            font-size: 12px;
-        }
-        TextField {
-            hint: "GitHub";
-            value <=> root.issuer-value;
-        }
+        ScrollView {
+            VerticalLayout {
+                spacing: 10px;
+                padding-bottom: 24px;
 
-        Text {
-            text: "Tài khoản (VD: bạn@mail.com)";
-            color: #7b8b9a;
-            font-size: 12px;
-        }
-        TextField {
-            hint: "ban@mail.com";
-            value <=> root.label-value;
-        }
+                Text {
+                    text: "Dịch vụ (VD: GitHub)";
+                    color: #7b8b9a;
+                    font-size: 12px;
+                }
+                TextField {
+                    hint: "GitHub";
+                    value <=> root.issuer-value;
+                }
 
-        Text {
-            text: "Secret Base32 (lấy từ trang bảo mật của dịch vụ)";
-            color: #7b8b9a;
-            font-size: 12px;
-        }
-        TextField {
-            hint: "JBSWY3DPEHPK3PXP";
-            value <=> root.secret-value;
-        }
+                Text {
+                    text: "Tài khoản (VD: ban@mail.com)";
+                    color: #7b8b9a;
+                    font-size: 12px;
+                }
+                TextField {
+                    hint: "ban@mail.com";
+                    value <=> root.label-value;
+                }
 
-        if root.status-text != "" : Text {
-            text: root.status-text;
-            color: #f87171;
-            font-size: 13px;
-            wrap: word-wrap;
-        }
+                Text {
+                    text: "Secret Base32 (lấy từ trang bảo mật của dịch vụ)";
+                    color: #7b8b9a;
+                    font-size: 12px;
+                }
+                TextField {
+                    hint: "JBSWY3DPEHPK3PXP";
+                    value <=> root.secret-value;
+                }
 
-        PrimaryButton {
-            label-text: "Lưu tài khoản";
-            clicked => {
-                root.save();
+                if root.status-text != "" : Text {
+                    text: root.status-text;
+                    color: #f87171;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+
+                PrimaryButton {
+                    label-text: "Lưu tài khoản";
+                    clicked => {
+                        root.save();
+                    }
+                }
+
+                Rectangle { height: 8px; }
+
+                Text {
+                    text: "Mã được tính ngay trên máy, không cần mạng và không gửi secret đi đâu cả.";
+                    color: #4f6070;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
             }
-        }
-
-        Rectangle { height: 8px; }
-
-        Text {
-            text: "Mã được tính ngay trên máy, không cần mạng và không gửi secret đi đâu cả.";
-            color: #4f6070;
-            font-size: 12px;
-            wrap: word-wrap;
         }
     }
 }
@@ -456,6 +472,7 @@ export component AppWindow inherits Window {
     background: #0b0f14;
 
     in-out property <[AccountEntry]> entries;
+    in-out property <string> summary-text: "";
     in-out property <int> view: 0;
     in-out property <int> selected: 0;
 
@@ -483,6 +500,7 @@ export component AppWindow inherits Window {
         width: parent.width;
         height: parent.height;
         entries: root.entries;
+        summary-text: root.summary-text;
         select(index) => {
             root.select-entry(index);
         }
