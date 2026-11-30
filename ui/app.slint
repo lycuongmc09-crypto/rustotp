@@ -1,0 +1,528 @@
+// RustOTP - offline TOTP authenticator UI (Slint)
+import { ScrollView } from "std-widgets.slint";
+
+export struct AccountEntry {
+    index: int,
+    issuer: string,
+    label: string,
+    code: string,
+    seconds-left: int,
+    fraction: float,
+}
+
+component CardRow inherits Rectangle {
+    in property <string> issuer-text: "";
+    in property <string> label-text: "";
+    in property <string> code-text: "";
+    in property <float> fraction: 0;
+    callback tapped();
+
+    height: 84px;
+    border-radius: 16px;
+    background: #111a22;
+    border-width: 1px;
+    border-color: #1b2733;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 12px;
+        alignment: center;
+
+        VerticalLayout {
+            spacing: 4px;
+            alignment: start;
+            Text {
+                text: root.issuer-text;
+                color: #e6edf3;
+                font-size: 16px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: root.label-text;
+                color: #7b8b9a;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+
+        VerticalLayout {
+            spacing: 6px;
+            alignment: end;
+            Text {
+                text: root.code-text;
+                color: #3ddc97;
+                font-family: "monospace";
+                font-size: 22px;
+                font-weight: 700;
+                horizontal-alignment: right;
+            }
+            Rectangle {
+                width: 120px;
+                height: 4px;
+                border-radius: 2px;
+                background: #1b2733;
+                Rectangle {
+                    width: parent.width * root.fraction;
+                    height: parent.height;
+                    border-radius: 2px;
+                    background: #3ddc97;
+                }
+            }
+        }
+    }
+
+    TouchArea {
+        clicked => {
+            root.tapped();
+        }
+    }
+}
+
+component RoundButton inherits Rectangle {
+    in property <string> glyph: "+";
+    callback clicked();
+
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    background: #16212c;
+    border-width: 1px;
+    border-color: #24323f;
+
+    Text {
+        text: root.glyph;
+        color: #3ddc97;
+        font-size: 24px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component PrimaryButton inherits Rectangle {
+    in property <string> label-text: "Lưu";
+    callback clicked();
+
+    height: 54px;
+    border-radius: 14px;
+    background: #3ddc97;
+
+    Text {
+        text: root.label-text;
+        color: #04120c;
+        font-size: 16px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component TextField inherits Rectangle {
+    in-out property <string> value;
+    in property <string> hint: "";
+
+    height: 54px;
+    border-radius: 12px;
+    background: #0e161e;
+    border-width: 1px;
+    border-color: #1b2733;
+
+    if root.value == "" : Text {
+        x: 14px;
+        width: parent.width - 28px;
+        height: 24px;
+        y: (parent.height - 24px) / 2;
+        text: root.hint;
+        color: #55677a;
+        font-size: 15px;
+    }
+
+    TextInput {
+        x: 14px;
+        width: parent.width - 28px;
+        height: 24px;
+        y: (parent.height - 24px) / 2;
+        text <=> root.value;
+        color: #e6edf3;
+        font-size: 15px;
+        single-line: true;
+    }
+}
+
+component ListScreen inherits Rectangle {
+    in property <[AccountEntry]> entries;
+    in property <bool> empty: entries.length == 0;
+    callback select(int);
+    callback add();
+
+    background: #0b0f14;
+
+    VerticalLayout {
+        padding-top: 18px;
+        padding-bottom: 18px;
+        spacing: 14px;
+        alignment: start;
+
+        HorizontalLayout {
+            padding-left: 18px;
+            padding-right: 18px;
+            spacing: 10px;
+            alignment: center;
+
+            VerticalLayout {
+                spacing: 2px;
+                alignment: start;
+                Text {
+                    text: "RustOTP";
+                    color: #e6edf3;
+                    font-size: 26px;
+                    font-weight: 800;
+                }
+                Text {
+                    text: "2FA offline · Rust + Slint";
+                    color: #6f8090;
+                    font-size: 12px;
+                }
+            }
+
+            RoundButton {
+                glyph: "+";
+                clicked => {
+                    root.add();
+                }
+            }
+        }
+
+        ScrollView {
+            VerticalLayout {
+                padding-left: 18px;
+                padding-right: 18px;
+                spacing: 10px;
+
+                for entry in root.entries : CardRow {
+                    issuer-text: entry.issuer;
+                    label-text: entry.label;
+                    code-text: entry.code;
+                    fraction: entry.fraction;
+                    tapped => {
+                        root.select(entry.index);
+                    }
+                }
+
+                if root.empty : Rectangle {
+                    height: 150px;
+                    border-radius: 16px;
+                    background: #0e161e;
+                    border-width: 1px;
+                    border-color: #1b2733;
+
+                    Text {
+                        text: "Chưa có tài khoản nào.\nNhấn + để thêm mã 2FA.";
+                        color: #62748a;
+                        font-size: 14px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}
+
+component DetailScreen inherits Rectangle {
+    in property <string> issuer-text: "";
+    in property <string> label-text: "";
+    in property <string> code-text: "";
+    in property <string> seconds-text: "";
+    in property <float> fraction: 0;
+    callback back();
+    callback remove();
+
+    background: #0b0f14;
+
+    VerticalLayout {
+        padding: 20px;
+        spacing: 16px;
+        alignment: space-between;
+
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: center;
+
+            RoundButton {
+                glyph: "‹";
+                clicked => {
+                    root.back();
+                }
+            }
+
+            Text {
+                text: "Mã xác thực";
+                color: #e6edf3;
+                font-size: 17px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            border-radius: 24px;
+            background: #101a23;
+            border-width: 1px;
+            border-color: #1b2733;
+
+            VerticalLayout {
+                padding: 24px;
+                spacing: 14px;
+                alignment: center;
+
+                Text {
+                    text: root.issuer-text;
+                    color: #e6edf3;
+                    font-size: 20px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: root.label-text;
+                    color: #6f8090;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: root.code-text;
+                    color: #3ddc97;
+                    font-family: "monospace";
+                    font-size: 44px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+                Rectangle {
+                    width: 100%;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: #1b2733;
+                    Rectangle {
+                        width: parent.width * root.fraction;
+                        height: parent.height;
+                        border-radius: 3px;
+                        background: #3ddc97;
+                    }
+                }
+                Text {
+                    text: root.seconds-text;
+                    color: #6f8090;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
+        Rectangle {
+            height: 54px;
+            border-radius: 14px;
+            background: #1a1113;
+            border-width: 1px;
+            border-color: #3a2126;
+
+            Text {
+                text: "Xoá tài khoản";
+                color: #f87171;
+                font-size: 15px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            TouchArea {
+                clicked => {
+                    root.remove();
+                }
+            }
+        }
+    }
+}
+
+component AddScreen inherits Rectangle {
+    in-out property <string> issuer-value;
+    in-out property <string> label-value;
+    in-out property <string> secret-value;
+    in property <string> status-text: "";
+    callback save();
+    callback back();
+
+    background: #0b0f14;
+
+    VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+        alignment: start;
+
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: center;
+
+            RoundButton {
+                glyph: "‹";
+                clicked => {
+                    root.back();
+                }
+            }
+
+            Text {
+                text: "Thêm tài khoản";
+                color: #e6edf3;
+                font-size: 17px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+
+        Text {
+            text: "Dịch vụ (VD: GitHub)";
+            color: #7b8b9a;
+            font-size: 12px;
+        }
+        TextField {
+            hint: "GitHub";
+            value <=> root.issuer-value;
+        }
+
+        Text {
+            text: "Tài khoản (VD: bạn@mail.com)";
+            color: #7b8b9a;
+            font-size: 12px;
+        }
+        TextField {
+            hint: "ban@mail.com";
+            value <=> root.label-value;
+        }
+
+        Text {
+            text: "Secret Base32 (lấy từ trang bảo mật của dịch vụ)";
+            color: #7b8b9a;
+            font-size: 12px;
+        }
+        TextField {
+            hint: "JBSWY3DPEHPK3PXP";
+            value <=> root.secret-value;
+        }
+
+        if root.status-text != "" : Text {
+            text: root.status-text;
+            color: #f87171;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+
+        PrimaryButton {
+            label-text: "Lưu tài khoản";
+            clicked => {
+                root.save();
+            }
+        }
+
+        Rectangle { height: 8px; }
+
+        Text {
+            text: "Mã được tính ngay trên máy, không cần mạng và không gửi secret đi đâu cả.";
+            color: #4f6070;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "RustOTP";
+    background: #0b0f14;
+
+    in-out property <[AccountEntry]> entries;
+    in-out property <int> view: 0;
+    in-out property <int> selected: 0;
+
+    in-out property <string> detail-issuer: "";
+    in-out property <string> detail-label: "";
+    in-out property <string> detail-code: "";
+    in-out property <string> detail-seconds: "";
+    in-out property <float> detail-fraction: 0;
+
+    in-out property <string> form-issuer: "";
+    in-out property <string> form-label: "";
+    in-out property <string> form-secret: "";
+    in-out property <string> form-status: "";
+
+    callback select-entry(int);
+    callback add-entry(string, string, string);
+    callback delete-entry();
+    callback open-add();
+    callback back();
+    callback reset-form();
+
+    if root.view == 0 : ListScreen {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        entries: root.entries;
+        select(index) => {
+            root.select-entry(index);
+        }
+        add() => {
+            root.open-add();
+        }
+    }
+
+    if root.view == 1 : DetailScreen {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        issuer-text: root.detail-issuer;
+        label-text: root.detail-label;
+        code-text: root.detail-code;
+        seconds-text: root.detail-seconds;
+        fraction: root.detail-fraction;
+        back() => {
+            root.back();
+        }
+        remove() => {
+            root.delete-entry();
+        }
+    }
+
+    if root.view == 2 : AddScreen {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        issuer-value <=> root.form-issuer;
+        label-value <=> root.form-label;
+        secret-value <=> root.form-secret;
+        status-text: root.form-status;
+        save() => {
+            root.add-entry(root.form-issuer, root.form-label, root.form-secret);
+        }
+        back() => {
+            root.back();
+        }
+    }
+}
