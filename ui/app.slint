@@ -15,8 +15,9 @@ component CardRow inherits Rectangle {
     in property <string> code-text: "";
     in property <int> period: 30;
     in property <int> now-sec: 0;
-    property <int> left: period <= 0 ? 0 : period - Math.mod(now-sec, period);
-    property <float> fraction: (left * 1.0) / period;
+    // Countdown derived from the single clock property the app updates once
+    // per second, so rows never need to be rewritten for the animation.
+    property <float> fraction: period <= 0 ? 0.0 : 1.0 - Math.mod(now-sec * 1.0, period * 1.0) / (period * 1.0);
     callback tapped();
 
     height: 88px;
