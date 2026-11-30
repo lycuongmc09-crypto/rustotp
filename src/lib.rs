@@ -224,7 +224,8 @@ pub fn run(data_dir: Option<PathBuf>) {
             {
                 let mut st = state.borrow_mut();
                 if st.selected < st.accounts.len() {
-                    st.accounts.remove(st.selected);
+                    let index = st.selected;
+                    st.accounts.remove(index);
                     if st.selected >= st.accounts.len() && !st.accounts.is_empty() {
                         st.selected = st.accounts.len() - 1;
                     }
