@@ -13,7 +13,11 @@ fn main() {
         // such as std::__ndk1::__hash_memory stayed undefined and dlopen()
         // failed with UnsatisfiedLinkError. Link libc++ statically so the APK
         // does not need libc++_shared.so.
-        println!("cargo:rustc-link-arg=-static-libstdc++");
+        // clang ignores the GCC-style -static-libstdc++ flag ("argument unused"),
+        // so name the archives explicitly. rustc appends native libs after the
+        // objects, which is the order static archives need.
+        println!("cargo:rustc-link-lib=static=c++_static");
+        println!("cargo:rustc-link-lib=static=c++abi");
         println!("cargo:rustc-link-arg=-Wl,--exclude-libs,libc++_static.a");
         println!("cargo:rustc-link-arg=-Wl,--exclude-libs,libc++abi.a");
     }
