@@ -38,9 +38,9 @@ Push lên `main` là CI tự: test TOTP core → build APK arm64 release → upl
 rustup target add aarch64-linux-android
 export ANDROID_HOME=...     # Android SDK
 export ANDROID_NDK_HOME=... # Android NDK
-cargo install cargo-apk
+cargo install cargo-apk --version 0.10.0
 cargo apk build --release --target aarch64-linux-android --lib
-# -> target/aarch64-linux-android/release/apk/rustotp.apk
+# -> target/release/apk/rustotp.apk  (cargo-apk luôn ghi vào đây, không theo triple)
 ```
 
 ## Ý tưởng app Android khác nên viết bằng Rust
@@ -54,6 +54,8 @@ cargo apk build --release --target aarch64-linux-android --lib
 | **Trình quản lý mật khẩu** | Kho mật khẩu mã hoá Argon2 + ChaCha20 | Bảo mật là điểm mạnh của Rust |
 | **Máy tính đơn vị / kỹ thuật** | Đổi đơn vị, tính toán có đơn vị | Type system chặn lỗi đơn vị |
 
-## Ghi chú
+## Ghi chú kỹ thuật
 
-- Đây là bản demo. Trước khi dùng thật cho 2FA nên thêm mã hoá at-rest cho secret (Argon2 + ChaCha20-Poly1305) và copy-to-clipboard.
+- **16 KB page size (Android 15+)**: build.rs thêm `-Wl,-z,max-page-size=16384`; CI chặn build nếu bất kỳ `PT_LOAD` nào nhỏ hơn 16 KB, kể cả file `.so` nằm trong APK. Bản v0.1.0 bị crash ngay khi mở vì mọi segment chỉ align 4 KB.
+- CI còn boot emulator API 35, cài APK x86_64 và kiểm tra app còn sống sau khi mở (smoke test).
+- **Bảo mật**: secret hiện lưu plaintext trong `accounts.json` (thư mục private của app) và Android Auto Backup có thể sao lưu file này. Trước khi dùng thật cho 2FA nên thêm mã hoá at-rest (Argon2 + ChaCha20-Poly1305 hoặc Android Keystore) và copy-to-clipboard.

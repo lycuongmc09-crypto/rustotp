@@ -136,20 +136,15 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: |
-            set -eu
-            APK=$(ls app/*.apk | head -n1)
-            adb install -r "$APK"
+            adb install -r app/rustotp-x86_64.apk
             adb logcat -c
             adb shell am start -W -n com.rustotp.app/android.app.NativeActivity
             sleep 12
             adb logcat -d > logcat.txt
-            PID=$(adb shell pidof com.rustotp.app || true)
+            adb shell getconf PAGE_SIZE || true
             grep -E "RustOTP|AndroidRuntime|FATAL" logcat.txt || true
-            if [ -z "$PID" ]; then
-              echo "::error::the app is not running after launch (crash)"
-              exit 1
-            fi
-            echo "app is alive, pid $PID"
+            test -n "$(adb shell pidof com.rustotp.app)" || { echo "::error::the app is not running after launch (crash)"; exit 1; }
+            echo "app is alive"
 
       - name: Upload logcat
         if: always()
