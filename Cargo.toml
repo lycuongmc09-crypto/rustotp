@@ -29,8 +29,9 @@ slint-build = "1.19"
 
 [profile.release]
 opt-level = "s"
-lto = true
+lto = "thin"
 strip = true
+codegen-units = 1
 
 [package.metadata.android]
 package = "com.rustotp.app"

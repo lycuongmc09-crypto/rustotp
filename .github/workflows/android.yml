@@ -44,13 +44,22 @@ jobs:
       - name: Install cargo-apk
         run: cargo install cargo-apk --locked
 
-      - name: Build APK
-        run: cargo apk build --target aarch64-linux-android --lib
+      - name: Create signing key
+        run: |
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/rustotp.keystore" \
+            -alias rustotp -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass rustotp -keypass rustotp \
+            -dname "CN=RustOTP, OU=Demo, O=RustOTP, C=VN"
+          echo "CARGO_APK_RELEASE_KEYSTORE=$RUNNER_TEMP/rustotp.keystore" >> "$GITHUB_ENV"
+          echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=rustotp" >> "$GITHUB_ENV"
+
+      - name: Build APK (release)
+        run: cargo apk build --release --target aarch64-linux-android --lib
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: rustotp-debug-apk
+          name: rustotp-release-apk
           path: |
             target/**/apk/*.apk
             target/**/apk/**/*.apk
