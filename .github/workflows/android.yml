@@ -90,6 +90,18 @@ jobs:
           cd ..
           echo "all LOAD segments are >= 16 KB aligned"
 
+          # Skia is C++: if libc++ is not linked, dlopen() dies with
+          # UnsatisfiedLinkError on a missing std::__ndk1 symbol.
+          NM="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          UNRESOLVED=$("$NM" -D --undefined-only target/aarch64-linux-android/release/librustotp.so \
+            | grep -E '_ZNSt|_ZSt|__cxa_' | grep -vE '__cxa_finalize|__cxa_atexit' || true)
+          if [ -n "$UNRESOLVED" ]; then
+            echo "::error::unresolved C++ symbols; libc++ was not linked"
+            echo "$UNRESOLVED"
+            exit 1
+          fi
+          echo "no unresolved C++ symbols"
+
           # The manifest decides how the .so is packaged/loaded; verify nothing
           # silently regressed (unknown cargo-apk keys are ignored).
           AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n1)

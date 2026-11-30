@@ -7,5 +7,14 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
         println!("cargo:rustc-link-arg=-Wl,-z,max-page-size=16384");
         println!("cargo:rustc-link-arg=-Wl,-z,common-page-size=16384");
+
+        // The Skia renderer is C++. rustc links the cdylib with the C compiler
+        // driver (clang), which does not pull in libc++ by itself, so symbols
+        // such as std::__ndk1::__hash_memory stayed undefined and dlopen()
+        // failed with UnsatisfiedLinkError. Link libc++ statically so the APK
+        // does not need libc++_shared.so.
+        println!("cargo:rustc-link-arg=-static-libstdc++");
+        println!("cargo:rustc-link-arg=-Wl,--exclude-libs,libc++_static.a");
+        println!("cargo:rustc-link-arg=-Wl,--exclude-libs,libc++abi.a");
     }
 }
