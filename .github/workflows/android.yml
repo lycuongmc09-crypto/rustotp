@@ -27,7 +27,7 @@ jobs:
         run: |
           set -eu
           ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          NDK_VERSION=27.3.13750724
+          NDK_VERSION=30.0.16248370
           if [ ! -d "$ANDROID_HOME/ndk/$NDK_VERSION" ]; then
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION"
           fi
