@@ -15,7 +15,7 @@ component CardRow inherits Rectangle {
     in property <string> code-text: "";
     in property <int> period: 30;
     in property <int> now-sec: 0;
-    property <int> left: period <= 0 ? 0 : period - (now-sec % period);
+    property <int> left: period <= 0 ? 0 : period - Math.mod(now-sec, period);
     property <float> fraction: (left * 1.0) / period;
     callback tapped();
 
